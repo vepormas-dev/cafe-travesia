@@ -30,7 +30,11 @@ function TabBar({ state, navigation, descriptors }: TabBarProps) {
         {state.routes.map((route, i) => {
           const t = TABS[route.name];
           // Las pestañas con href: null (Inicio, Tienda y Plan solo redirigen) no se dibujan: en iPad "Plan" parecía no responder.
-          const hidden = (descriptors[route.key]?.options as { href?: unknown } | undefined)?.href === null;
+          // expo-router quita `href` de las opciones y lo convierte en tabBarItemStyle { display: 'none' }:
+          // por eso se miran las dos marcas (antes solo se miraba href y las 5 pestañas seguían visibles).
+          const opts = descriptors[route.key]?.options as { href?: unknown; tabBarItemStyle?: unknown } | undefined;
+          const itemStyle = StyleSheet.flatten(opts?.tabBarItemStyle as never) as { display?: string } | undefined;
+          const hidden = opts?.href === null || itemStyle?.display === 'none';
           if (!t || hidden) return null;
           const focused = state.index === i;
           const fg = focused ? (dark ? C.crema : C.noche) : dark ? 'rgba(248,243,234,0.45)' : 'rgba(17,26,49,0.5)';
