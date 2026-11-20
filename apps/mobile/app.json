@@ -92,7 +92,8 @@
           "supportsPictureInPicture": false,
           "supportsBackgroundPlayback": false
         }
-      ]
+      ],
+      "./plugins/with-scene-lifecycle"
     ],
     "experiments": {
       "typedRoutes": true,
