@@ -311,8 +311,8 @@ async function dbDashboard(range: ResolvedRange, now: Date): Promise<DashboardDa
       `SELECT
         (SELECT COUNT(DISTINCT user_id) FROM lesson_progress WHERE updated_at >= ? AND updated_at < ?) st_cur,
         (SELECT COUNT(DISTINCT user_id) FROM lesson_progress WHERE updated_at >= ? AND updated_at < ?) st_prev,
-        (SELECT COUNT(*) FROM certificates WHERE issued_at >= ? AND issued_at < ? AND revoked_at IS NULL) cert_cur,
-        (SELECT COUNT(*) FROM certificates WHERE issued_at >= ? AND issued_at < ?) cert_prev,
+        (SELECT COUNT(*) FROM certificates WHERE created_at >= ? AND created_at < ? AND revoked_at IS NULL) cert_cur,
+        (SELECT COUNT(*) FROM certificates WHERE created_at >= ? AND created_at < ?) cert_prev,
         (SELECT COUNT(*) FROM carts WHERE updated_at >= ? AND updated_at < ?) carts_cur,
         (SELECT COUNT(*) FROM orders WHERE created_at >= ? AND created_at < ?) created_cur,
         (SELECT COUNT(*) FROM subscriptions WHERE status = 'past_due') past_due,
