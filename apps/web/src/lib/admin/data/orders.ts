@@ -71,7 +71,7 @@ export async function listOrders(f: OrderFilters, opts: { all?: boolean } = {}) 
   }
   const where = conds.length ? and(...conds) : undefined;
   const col = t.orders[sortKey as 'createdAt'];
-  const itemsSub = sql<number>`(SELECT COALESCE(SUM(${t.orderItems.quantity}),0) FROM ${t.orderItems} WHERE ${t.orderItems.orderId} = ${t.orders.id})`;
+  const itemsSub = sql<number>`(SELECT COALESCE(SUM(oi.quantity),0) FROM order_items oi WHERE oi.order_id = \`orders\`.\`id\`)`;
   const [rows, [{ n }], countRows] = await Promise.all([
     db
       .select({ o: t.orders, items: itemsSub })

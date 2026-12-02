@@ -29,7 +29,7 @@ async function callModel(model: string, messages: AiMessage[], opts: { json?: bo
       ...(env.ai.reasoningEffort ? { reasoning_effort: env.ai.reasoningEffort } : {}),
       ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
     }),
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(15000),
   });
   // Gemini (API compatible con OpenAI) a veces devuelve el error dentro de un arreglo.
   const raw = (await res.json().catch(() => ({}))) as unknown;
@@ -57,8 +57,8 @@ export async function aiChat(messages: AiMessage[], opts: { json?: boolean; maxT
       return content;
     } catch (e) {
       lastError = e instanceof Error ? e.message : String(e);
-      const retryable = (e as { retryable?: boolean }).retryable || (e instanceof Error && e.name === 'TimeoutError');
-      if (!retryable) break;
+      // Cualquier fallo del modelo principal (403 por nivel gratuito, 404 de modelo retirado, 429, 5xx,
+      // timeout…) pasa al modelo de respaldo; si también falla, el llamador usa su respuesta por reglas.
     }
   }
   void logEvent('ai', opts.feature ?? 'chat', 'error', { message: lastError, durationMs: Date.now() - t0 });

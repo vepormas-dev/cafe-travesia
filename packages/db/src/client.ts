@@ -65,15 +65,55 @@ export function signGatewayBody(secret: string, timestamp: string, body: string)
   return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
 }
 
+// Errores de MySQL que el servidor devuelve ANTES de ejecutar la sentencia (o con rollback completo):
+// reintentar es seguro incluso en escrituras. 1040/1203 = demasiadas conexiones, 1205 = lock wait,
+// 1213 = deadlock (transacción revertida), 2002 = sin conexión al socket.
+const SAFE_RETRY_ERRNO = new Set([1040, 1203, 1205, 1213, 2002]);
+
+/** Límite de peticiones simultáneas a la pasarela por instancia (evita ráfagas que el hosting compartido corta). */
+const GW_MAX_INFLIGHT = Math.max(1, Number(env('DB_GATEWAY_CONCURRENCY') ?? 6));
+let gwInflight = 0;
+const gwWaiters: (() => void)[] = [];
+async function gwAcquire() {
+  if (gwInflight < GW_MAX_INFLIGHT) {
+    gwInflight++;
+    return;
+  }
+  await new Promise<void>((resolve) => gwWaiters.push(resolve));
+}
+function gwRelease() {
+  const next = gwWaiters.shift();
+  if (next) next(); // el cupo pasa directamente al siguiente
+  else gwInflight--;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** true si la operación no modifica datos (se puede repetir sin riesgo de duplicar). */
+function isReadOnlyPayload(payload: Record<string, unknown>) {
+  if (payload.op === 'ping') return true;
+  if (payload.op !== 'query') return false;
+  return /^\s*(select|show)\b/i.test(String(payload.sql ?? ''));
+}
+
 async function gatewayCall<T>(payload: Record<string, unknown>): Promise<T> {
   const url = env('DB_GATEWAY_URL')!.replace(/\/$/, '');
   const secret = env('DB_GATEWAY_SECRET')!;
   const body = JSON.stringify(payload);
-  const ts = Date.now().toString();
-  const timeoutMs = Number(env('DB_GATEWAY_TIMEOUT_MS') ?? 12000);
+  const readOnly = isReadOnlyPayload(payload);
+  // Lecturas: hasta 3 intentos con espera creciente. Escrituras: 1 intento (un reintento tras un
+  // timeout puede duplicar el INSERT o aplicar dos veces un UPDATE), salvo errores que MySQL
+  // garantiza que no ejecutaron nada (SAFE_RETRY_ERRNO).
+  const maxAttempts = readOnly ? 3 : 2;
+  const timeoutMs = Number(env('DB_GATEWAY_TIMEOUT_MS') ?? (readOnly ? 8000 : 12000));
   let lastErr: unknown;
-  // Reintento único ante errores de red / 502-504 (hosting compartido)
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (attempt > 0) await sleep(250 * attempt * attempt + Math.floor(Math.random() * 150));
+    // La marca de tiempo se firma en CADA intento (la pasarela rechaza firmas de más de 90 s).
+    const ts = Date.now().toString();
+    let transient = false;
+    let safeToRetry = readOnly;
+    await gwAcquire();
     try {
       const res = await fetch(`${url}/db.php`, {
         method: 'POST',
@@ -91,21 +131,23 @@ async function gatewayCall<T>(payload: Record<string, unknown>): Promise<T> {
       try {
         data = JSON.parse(text);
       } catch {
-        throw new DbError(`Pasarela respondió ${res.status} sin JSON: ${text.slice(0, 160)}`);
+        // El hosting compartido a veces responde una página HTML (protección anti-bots, mantenimiento, 5xx).
+        transient = true;
+        throw new DbError(`Pasarela respondió ${res.status} sin JSON: ${text.slice(0, 160).replace(/\s+/g, ' ')}`);
       }
       if (!res.ok || !data.ok) {
         const err = new DbError(data.error ?? `Pasarela respondió ${res.status}`, data.sqlState, data.errno);
-        if (res.status >= 502 && res.status <= 504 && attempt === 0) {
-          lastErr = err;
-          continue;
-        }
+        transient = res.status === 429 || res.status >= 500 || (data.errno !== undefined && SAFE_RETRY_ERRNO.has(data.errno));
+        if (data.errno !== undefined && SAFE_RETRY_ERRNO.has(data.errno)) safeToRetry = true;
         throw err;
       }
       return data as T;
     } catch (e) {
       lastErr = e;
-      if (e instanceof DbError) throw e;
-      if (attempt === 0) continue;
+      if (!(e instanceof DbError)) transient = true; // red, DNS, timeout (AbortError/TimeoutError)
+      if (!transient || !safeToRetry || attempt === maxAttempts - 1) break;
+    } finally {
+      gwRelease();
     }
   }
   throw lastErr instanceof Error ? lastErr : new DbError(String(lastErr));

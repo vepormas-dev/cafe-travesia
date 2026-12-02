@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { toast } from 'sonner';
 import { Bot, CheckCheck, CornerDownLeft, Headset, Loader2, MessageSquareOff, Send, Smartphone, Sparkles, User } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -13,7 +13,6 @@ type Msg = { id: string; role: string; content: string; createdAt: string };
 type Copilot = { summary: string; intent: string; sentiment: string; suggestedReply: string };
 
 export function ChatConsole({ initialSessions, initialSelected, initialMessages }: { initialSessions: ChatSummary[]; initialSelected: string | null; initialMessages: Msg[] }) {
-  const router = useRouter();
   const pathname = usePathname();
   const [sessions, setSessions] = useState(initialSessions);
   const [sel, setSel] = useState<string | null>(initialSelected);
@@ -44,13 +43,17 @@ export function ChatConsole({ initialSessions, initialSelected, initialMessages 
     const id = setInterval(() => void refresh(), 5000);
     return () => clearInterval(id);
   }, [refresh]);
-  useEffect(() => endRef.current?.scrollIntoView({ block: 'end' }), [msgs.length, sel]);
+  useEffect(() => {
+    // Sin devolver nada: scrollIntoView() puede devolver un valor y React lo tomaría por una función de limpieza.
+    endRef.current?.scrollIntoView({ block: 'end' });
+  }, [msgs.length, sel]);
 
   const open = (id: string) => {
     setSel(id);
     setCopilot(null);
     setMsgs([]);
-    router.replace(`${pathname}?s=${id}`, { scroll: false });
+    // Solo actualiza la URL: el contenido llega por el sondeo de /api/admin/chat (evita un viaje RSC al servidor por clic).
+    window.history.replaceState(null, '', `${pathname}?s=${id}`);
   };
   const send = () => {
     if (!sel || !text.trim()) return;
