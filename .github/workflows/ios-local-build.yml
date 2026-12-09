@@ -28,11 +28,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Xcode más reciente
+      - name: Xcode 27 (SDK de iOS 27, obligatorio en App Store desde abril 2027)
         run: |
-          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          [ -n "$XC" ] && sudo xcode-select -s "$XC"
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
+          [ -n "$XC" ] || XC=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$XC" ] || { echo "::error::El runner no tiene Xcode 27"; exit 1; }
+          sudo xcode-select -s "$XC"
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
       - name: Dependencias
         working-directory: .
         run: npm ci --no-audit --no-fund
