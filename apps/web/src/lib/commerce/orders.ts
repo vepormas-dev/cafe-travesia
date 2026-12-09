@@ -5,7 +5,7 @@ import 'server-only';
  * por la verificación de la página de resultado y el cron de conciliación.
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { formatCOP, orderNumber, ORDER_STATUS_LABEL, type CheckoutInput, type CheckoutResultDTO } from '@travesia/shared';
+import { formatCOP, orderNumber, ORDER_STATUS_LABEL, type CarrierQuote, type CheckoutInput, type CheckoutResultDTO } from '@travesia/shared';
 import { atomic, getDb, t, type AtomicQuery } from '@/lib/db';
 import { env } from '@/lib/env';
 import type { SessionUser } from '@/lib/auth';
@@ -77,6 +77,8 @@ export async function createOrder(input: CheckoutInput, user: SessionUser | null
       shippingAddress: input.address ?? null,
       wompiReference: reference,
       notes: input.notes ?? null,
+      carrier: totals.carrier?.carrier ?? null,
+      internalNotes: totals.carrier ? carrierNote(totals.carrier) : null,
       utm: input.utm ?? null,
     }),
     db.insert(t.orderItems).values(
@@ -231,4 +233,9 @@ export async function updateOrderStatus(
     void sendEmail(order.email, `${ORDER_STATUS_LABEL[next]} · ${order.number}`, layout({ title, body: `<p>${escapeHtml(text)}</p>${url ? `<p><a href="${url}">Rastrear envío</a></p>` : ''}`, cta: { label: 'Ver mi pedido', href: `${env.siteUrl}/cuenta/pedidos/${order.id}` } }));
     if (order.userId) void notifyUser(order.userId, { title, body: text, deepLink: `/cuenta/pedidos/${order.id}` }, next === 'shipped' ? 'order_shipped' : 'order_delivered');
   }
+}
+
+/** Nota interna con el costo estimado del envío (sirve para comparar con la guía real). */
+function carrierNote(c: CarrierQuote) {
+  return `Envío estimado ${c.carrier}: ${formatCOP(c.costCop)} (trayecto ${c.trayecto}, ${c.billableKg} kg cobrables, ${c.weightG} g con empaque).`;
 }

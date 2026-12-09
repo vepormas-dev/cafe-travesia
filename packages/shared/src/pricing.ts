@@ -3,6 +3,7 @@
  * siempre con precios de la base de datos; el cliente usa lo mismo solo para mostrar.
  */
 import { normalizePlace } from './colombia';
+import { quoteCarrier, type CarrierQuote, type CarrierRates } from './shipping';
 
 export type PricedLine = {
   kind: 'product' | 'course';
@@ -43,6 +44,8 @@ export type Totals = {
   freeShippingByCoupon: boolean;
   zone: { id: string; name: string; etaDays: string; freeFromCop: number | null } | null;
   pointsToEarn: number;
+  /** Costo real estimado con la transportadora (aunque el cliente no lo pague por envío gratis). */
+  carrier?: CarrierQuote | null;
 };
 
 /** 1 punto por cada $1.000 pagados en productos/cursos; 1 punto = $10 al redimir. */
@@ -78,6 +81,8 @@ export function computeTotals(input: {
   coupon?: CouponRule | null;
   redeemPoints?: number;
   availablePoints?: number;
+  /** Tarifas por peso y trayecto; si están activas reemplazan la tarifa plana de la zona. */
+  carrier?: CarrierRates | null;
 }): Totals {
   const { lines } = input;
   const productsSubtotalCop = lines.filter((l) => l.kind === 'product').reduce((s, l) => s + l.unitPriceCop * l.quantity, 0);
@@ -94,10 +99,14 @@ export function computeTotals(input: {
   const pointsUsed = Math.min(wanted, maxByPct);
   const pointsDiscountCop = pointsUsed * LOYALTY.valueCop;
 
+  const carrier =
+    requiresShipping && input.carrier?.enabled
+      ? quoteCarrier(input.carrier, { region: input.region, city: input.city, lines, declaredValueCop: productsSubtotalCop })
+      : null;
   let shippingCop = 0;
   if (requiresShipping && zone && !c.freeShipping) {
     const free = zone.freeFromCop != null && productsSubtotalCop >= zone.freeFromCop;
-    shippingCop = free ? 0 : zone.rateCop;
+    shippingCop = free ? 0 : carrier ? carrier.costCop : zone.rateCop;
   }
   const discountCop = c.discountCop;
   const totalCop = Math.max(0, afterDiscount - pointsDiscountCop + shippingCop);
@@ -111,8 +120,9 @@ export function computeTotals(input: {
     totalCop,
     requiresShipping,
     freeShippingByCoupon: c.freeShipping,
-    zone: zone ? { id: zone.id, name: zone.name, etaDays: zone.etaDays, freeFromCop: zone.freeFromCop } : null,
+    zone: zone ? { id: zone.id, name: zone.name, etaDays: carrier?.etaDays ?? zone.etaDays, freeFromCop: zone.freeFromCop } : null,
     pointsToEarn: Math.floor((afterDiscount - pointsDiscountCop) / LOYALTY.earnPer),
+    carrier,
   };
 }
 

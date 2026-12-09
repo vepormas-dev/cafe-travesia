@@ -9,6 +9,7 @@ import { aiEnabled, generateProductCopy } from '@/lib/ai';
 import { invalidate, TAGS } from '@/lib/data/revalidate';
 import { ActionError, bogotaLocalToDate, ok, parsePayload, runAction, zs } from '../guard';
 import { PRODUCT_KINDS } from '../labels';
+import { CARRIER_RATES_KEY, carrierRatesSchema } from '@travesia/shared';
 
 // ---------------------------------------------------------------------------
 // Productos
@@ -368,5 +369,23 @@ export async function deleteCoupon(id: string) {
     await audit(user.id, 'coupon.delete', 'coupon', id);
     revalidatePath('/admin/cupones');
     return ok('Cupón eliminado');
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Tarifas de la transportadora (calculadora de envíos por peso y trayecto)
+// ---------------------------------------------------------------------------
+export async function saveCarrierRates(input: unknown) {
+  return runAction({ admin: true }, async ({ user }) => {
+    const data = carrierRatesSchema.parse(input);
+    const content = { ...data, updatedAt: new Date().toISOString() };
+    await getDb()
+      .insert(t.siteContent)
+      .values({ key: CARRIER_RATES_KEY, content, updatedBy: user.id })
+      .onDuplicateKeyUpdate({ set: { content, updatedBy: user.id } });
+    await audit(user.id, 'shipping.rates', 'site_content', CARRIER_RATES_KEY, { enabled: data.enabled, nacional: data.trayectos.nacional.firstKgCop });
+    invalidate([TAGS.shipping]);
+    revalidatePath('/admin/envios');
+    return ok(data.enabled ? 'Tarifas guardadas: el checkout ya cobra por peso y trayecto' : 'Tarifas guardadas (apagadas: se cobra la tarifa plana de cada zona)');
   });
 }

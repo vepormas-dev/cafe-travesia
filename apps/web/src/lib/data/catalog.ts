@@ -5,7 +5,8 @@
  */
 import { cacheLife, cacheTag } from 'next/cache';
 import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm';
-import type { CourseDTO, ModuleDTO, PlanDTO, ProductDTO } from '@travesia/shared';
+import type { CarrierRates, CourseDTO, ModuleDTO, PlanDTO, ProductDTO } from '@travesia/shared';
+import { CARRIER_RATES_KEY, DEFAULT_CARRIER_RATES, parseCarrierRates } from '@travesia/shared';
 import {
   childId,
   seedCourses,
@@ -385,6 +386,20 @@ export async function getStores(): Promise<StoreLocation[]> {
   if (!isDbConfigured()) return seedStores.map(publishStore) as StoreLocation[];
   const rows = await getDb().select().from(t.stores).where(eq(t.stores.isActive, true)).orderBy(asc(t.stores.sortOrder));
   return rows.map((r) => publishStore({ ...r, hours: r.hours ?? [] })) as StoreLocation[];
+}
+
+/** Tarifas por peso y trayecto de la transportadora (site_content: shipping_rates). */
+export async function getCarrierRates(): Promise<CarrierRates> {
+  'use cache';
+  cacheLife('days');
+  cacheTag(TAGS.shipping);
+  if (!isDbConfigured()) return DEFAULT_CARRIER_RATES;
+  try {
+    const [row] = await getDb().select().from(t.siteContent).where(eq(t.siteContent.key, CARRIER_RATES_KEY)).limit(1);
+    return parseCarrierRates(row?.content ?? null);
+  } catch {
+    return DEFAULT_CARRIER_RATES;
+  }
 }
 
 export async function getShippingZones() {

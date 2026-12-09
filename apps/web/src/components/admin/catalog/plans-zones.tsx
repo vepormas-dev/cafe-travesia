@@ -90,7 +90,7 @@ function PlanDialog({ initial, onClose }: { initial: PlanUI; onClose: () => void
 export type ZoneUI = ZoneInput & { id: string };
 const EMPTY_ZONE: ZoneUI = { id: '', name: '', regions: [], cities: [], rateCop: 12000, freeFromCop: null, etaDays: '2-4 días hábiles', isDefault: false, sortOrder: 5 };
 
-export function ZonesManager({ zones }: { zones: ZoneUI[] }) {
+export function ZonesManager({ zones, carrierOn = false }: { zones: ZoneUI[]; carrierOn?: boolean }) {
   const [edit, setEdit] = useState<ZoneUI | null>(null);
   const { run } = useRunAction();
   const [sim, setSim] = useState({ region: 'Antioquia', city: 'Medellín', subtotal: 85000 });
@@ -135,7 +135,8 @@ export function ZonesManager({ zones }: { zones: ZoneUI[] }) {
               <>
                 <p className="text-xs text-crema/60">Zona aplicada</p>
                 <p className="font-display text-lg">{zone.name}</p>
-                <p className="mt-2 text-3xl font-semibold tabular-nums">{cost === 0 ? 'Gratis' : formatCOP(cost)}</p>
+                <p className="mt-2 text-3xl font-semibold tabular-nums">{cost === 0 ? 'Gratis' : carrierOn ? 'Por peso' : formatCOP(cost)}</p>
+                {carrierOn && cost !== 0 ? <p className="text-xs text-crema/70">El costo lo calcula la calculadora de Interrapidísimo (arriba).</p> : null}
                 <p className="text-xs text-crema/70">{zone.etaDays}{zone.freeFromCop && cost ? ` · faltan ${formatCOP(zone.freeFromCop - sim.subtotal)} para envío gratis` : ''}</p>
               </>
             ) : <p className="text-sm">Sin cobertura: el checkout pedirá escribir al equipo.</p>}

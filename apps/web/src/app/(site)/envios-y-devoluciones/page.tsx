@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Truck } from 'lucide-react';
-import { formatCOP } from '@travesia/shared';
-import { getShippingZones } from '@/lib/data/catalog';
+import { formatCOP, quoteCarrier, type Trayecto } from '@travesia/shared';
+import { getCarrierRates, getShippingZones } from '@/lib/data/catalog';
 import { LegalPage } from '@/components/site/legal-page';
 import { Markdown } from '@/components/ui/primitives';
 
@@ -38,11 +38,27 @@ Si fuiste víctima de fraude, la operación no fue solicitada, el producto no se
 Puedes cambiar la dirección mientras el pedido esté **"En preparación"** escribiéndonos por WhatsApp o desde el [asistente](/contacto). En suscripciones, cámbiala tú mismo desde tu cuenta.
 `;
 
+const PLACE: Record<Trayecto, (r: { originCity: string; originRegion: string }) => { region: string; city: string }> = {
+  urbano: (r) => ({ region: r.originRegion, city: r.originCity }),
+  regional: (r) => ({ region: r.originRegion, city: '' }),
+  nacional: () => ({ region: '', city: '' }),
+  especial: () => ({ region: '', city: '' }),
+};
+
 export default async function EnviosPage() {
-  const zones = await getShippingZones();
+  const [zones, rates] = await Promise.all([getShippingZones(), getCarrierRates()]);
+  // Referencia pública: un paquete de hasta 1 kg (p. ej. dos bolsas de 340 g) por trayecto.
+  const from = (trayecto: Trayecto) => quoteCarrier({ ...rates, urbanCities: [], specialRegions: [], specialCities: [] }, { lines: [], weightG: 1000, declaredValueCop: 0, ...PLACE[trayecto](rates) })?.costCop ?? 0;
   return (
     <LegalPage title="Envíos y devoluciones" intro="Del tostador a tu puerta, recién empacado. Y si algo no sale bien, lo arreglamos." current="/envios-y-devoluciones">
       <h2 className="font-display text-3xl">Tarifas y tiempos</h2>
+      {rates.enabled ? (
+        <p className="mt-4 max-w-2xl text-pretty text-noche/80">
+          Enviamos con <strong>{rates.carrier}</strong> desde {rates.originCity}. El costo se calcula en el checkout según el <strong>peso del pedido</strong> y el destino: un paquete de hasta 1 kg cuesta desde{' '}
+          <strong className="tabular-nums">{formatCOP(from('urbano'))}</strong> en el área metropolitana, <strong className="tabular-nums">{formatCOP(from('regional'))}</strong> en el resto de {rates.originRegion} y{' '}
+          <strong className="tabular-nums">{formatCOP(from('nacional'))}</strong> en el resto del país. Cada zona tiene envío gratis desde el monto que ves abajo.
+        </p>
+      ) : null}
       <div className="mt-6 overflow-hidden rounded-2xl border border-noche/10 bg-hueso shadow-suave">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Tarifas de envío por zona</caption>
@@ -72,7 +88,7 @@ export default async function EnviosPage() {
                   </span>
                   {z.cities.length ? <span className="mt-1 block text-xs font-normal text-gris">{z.cities.slice(0, 6).join(', ')}{z.cities.length > 6 ? '…' : ''}</span> : null}
                 </th>
-                <td className="px-5 py-4 tabular-nums">{formatCOP(z.rateCop)}</td>
+                <td className="px-5 py-4 tabular-nums">{rates.enabled ? 'Según peso' : formatCOP(z.rateCop)}</td>
                 <td className="hidden px-5 py-4 tabular-nums sm:table-cell">{z.freeFromCop ? formatCOP(z.freeFromCop) : '—'}</td>
                 <td className="px-5 py-4">{z.etaDays}</td>
               </tr>

@@ -5,7 +5,7 @@ import 'server-only';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { computeTotals, type CartLineInput, type CouponRule, type PricedLine, type Totals } from '@travesia/shared';
 import { getDb, isDbConfigured, t } from '@/lib/db';
-import { getCourses, getProducts, getShippingZones } from '@/lib/data/catalog';
+import { getCarrierRates, getCourses, getProducts, getShippingZones } from '@/lib/data/catalog';
 
 export type ResolvedLine = PricedLine & {
   key: string;
@@ -145,10 +145,11 @@ export async function quote(input: {
 }): Promise<{ lines: ResolvedLine[]; totals: Totals; coupon: CouponCheck | null }> {
   const lines = await resolveLines(input.items);
   const coupon = await validateCoupon(input.couponCode, input.email ?? null, lines);
-  const zones = await getShippingZones();
+  const [zones, carrier] = await Promise.all([getShippingZones(), getCarrierRates()]);
   const totals = computeTotals({
     lines,
     zones,
+    carrier,
     region: input.region,
     city: input.city,
     coupon: coupon?.ok ? coupon.coupon : null,
